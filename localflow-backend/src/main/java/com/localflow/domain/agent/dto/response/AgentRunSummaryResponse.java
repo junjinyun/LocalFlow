@@ -6,6 +6,7 @@ import com.localflow.domain.agent.domain.ExecutionMode;
 import com.localflow.domain.agent.domain.FileOperationAction;
 import com.localflow.domain.agent.entity.AgentRun;
 import com.localflow.domain.provider.domain.AiProviderType;
+import com.localflow.domain.provider.domain.ProviderErrorCode;
 import java.time.Instant;
 import java.util.List;
 
@@ -22,7 +23,14 @@ public record AgentRunSummaryResponse(
         String resultSummary,
         List<FileChangeSummary> fileChanges,
         String errorMessage,
+        ProviderErrorCode providerErrorCode,
+        Boolean errorRetryable,
+        String errorRecommendedAction,
+        int providerRetryCount,
+        String retryOfRunId,
+        String retriedByRunId,
         String model,
+        String usageSummaryJson,
         Instant createdAt,
         Instant updatedAt,
         Instant completedAt
@@ -37,7 +45,9 @@ public record AgentRunSummaryResponse(
         return new AgentRunSummaryResponse(run.getId(), run.getProject().getId(), run.getPrompt(),
                 run.getExecutionMode(), run.getPreferredGenerationProvider(),
                 run.getPreferredModel(), run.getActualGenerationProvider(), run.getStatus(), AgentRunResponse.notice(run),
-                summary, changes, run.getErrorMessage(), run.getModel(),
+                summary, changes, run.getErrorMessage(), run.getProviderErrorCode(),
+                run.getErrorRetryable(), run.getErrorRecommendedAction(), run.getProviderRetryCount(),
+                run.getRetryOfRunId(), run.getRetriedByRunId(), run.getModel(), run.getUsageSummaryJson(),
                 run.getCreatedAt(), run.getUpdatedAt(), run.getCompletedAt());
     }
 

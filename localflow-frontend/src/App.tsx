@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Bot, Brain, Files, PlaySquare, Settings, Sparkles } from 'lucide-react'
 import { api } from './api'
 import type { Project, Provider } from './types'
@@ -9,6 +9,7 @@ import ChatView from './components/ChatView'
 import MemoryView from './components/MemoryView'
 import SettingsView from './components/SettingsView'
 import RunsView from './components/RunsView'
+import { browserNotificationsEnabled, useAgentNotifications } from './useAgentNotifications'
 
 type Tab = 'workspace' | 'chat' | 'memory' | 'settings' | 'runs'
 const tabs: { key: Tab; label: string; icon: typeof Files }[] = [
@@ -28,11 +29,22 @@ export default function App() {
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [repositoryUrl, setRepositoryUrl] = useState('')
+  const [repositoryBranch, setRepositoryBranch] = useState('')
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ message: string; tone: 'success' | 'error' } | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [browserNotifications, setBrowserNotifications] = useState(browserNotificationsEnabled)
+  const [focusedRunId, setFocusedRunId] = useState<string | null>(null)
 
   const selected = useMemo(() => projects.find(project => project.id === selectedId) ?? null, [projects, selectedId])
+
+  const openRun = useCallback((runId: string) => {
+    setFocusedRunId(runId)
+    setTab('runs')
+  }, [])
+
+  useAgentNotifications(selected, browserNotifications, openRun)
 
   const notify = (message: string, tone: 'success' | 'error' = 'success') => {
     setToast({ message, tone })
@@ -63,13 +75,20 @@ export default function App() {
     if (!name.trim()) return
     setBusy(true)
     try {
-      const project = await api.projects.create(name.trim(), description.trim())
+      const imported = repositoryUrl.trim()
+        ? await api.projects.importGitHub(name.trim(), description.trim(), repositoryUrl.trim(), repositoryBranch.trim())
+        : null
+      const project = imported?.project ?? await api.projects.create(name.trim(), description.trim())
       await loadProjects(project.id)
       setCreateOpen(false)
       setName('')
       setDescription('')
+      setRepositoryUrl('')
+      setRepositoryBranch('')
       setTab('workspace')
-      notify('프로젝트를 만들었습니다.')
+      notify(imported
+        ? `GitHub 저장소에서 파일 ${imported.files.added}개를 가져왔습니다.`
+        : '프로젝트를 만들었습니다.')
     } catch (error) {
       notify(error instanceof Error ? error.message : '프로젝트 생성에 실패했습니다.', 'error')
     } finally {
@@ -131,10 +150,10 @@ export default function App() {
             </nav>
             <div className="view-container">
               {tab === 'workspace' && <WorkspaceView project={selected} onProjectRefresh={() => refreshProject(selected.id)} notify={notify} />}
-              {tab === 'chat' && <ChatView project={selected} providers={providers} notify={notify} />}
+              {tab === 'chat' && <ChatView project={selected} providers={providers} notify={notify} onOpenRun={openRun} />}
               {tab === 'memory' && <MemoryView project={selected} notify={notify} />}
-              {tab === 'runs' && <RunsView project={selected} notify={notify} />}
-              {tab === 'settings' && <SettingsView project={selected} providers={providers} onUpdated={updateProject} onRemoved={removeProject} notify={notify} />}
+              {tab === 'runs' && <RunsView project={selected} notify={notify} focusRunId={focusedRunId} onFocusHandled={() => setFocusedRunId(null)} />}
+              {tab === 'settings' && <SettingsView project={selected} providers={providers} onProvidersRefreshed={setProviders} onUpdated={updateProject} onRemoved={removeProject} notify={notify} browserNotifications={browserNotifications} onBrowserNotificationsChange={setBrowserNotifications} />}
             </div>
           </>
         )}
@@ -145,6 +164,9 @@ export default function App() {
           <form className="form-stack" onSubmit={createProject}>
             <label>프로젝트 이름<input autoFocus maxLength={100} value={name} onChange={event => setName(event.target.value)} placeholder="예: student-api" /></label>
             <label>간단한 설명<textarea maxLength={500} value={description} onChange={event => setDescription(event.target.value)} placeholder="무엇을 만드는 프로젝트인가요?" /></label>
+            <label>공개 GitHub 저장소 주소 <small>선택</small><input type="url" maxLength={500} value={repositoryUrl} onChange={event => setRepositoryUrl(event.target.value)} placeholder="https://github.com/owner/repository" /></label>
+            {repositoryUrl.trim() && <label>브랜치 <small>선택 · 비워 두면 기본 브랜치</small><input maxLength={200} value={repositoryBranch} onChange={event => setRepositoryBranch(event.target.value)} placeholder="예: dev" /></label>}
+            {repositoryUrl.trim() && <p className="form-help">공개 저장소만 지원하며, 소스 사본을 가져온 뒤 기존 업로드와 동일하게 파일을 분석합니다.</p>}
             <div className="modal-actions"><button type="button" className="ghost-button" onClick={() => setCreateOpen(false)}>취소</button><button className="primary-button" disabled={busy || !name.trim()}>{busy ? '생성 중…' : '프로젝트 생성'}</button></div>
           </form>
         </Modal>

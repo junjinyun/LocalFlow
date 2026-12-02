@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   Check, ChevronDown, ChevronRight, Code2, Download, File, FilePlus2, FileText, Folder, FolderOpen,
   GitCompareArrows, LoaderCircle, Move, RefreshCw, Save, Search, Trash2, UploadCloud,
+  Tags,
 } from 'lucide-react'
 import { api } from '../api'
-import type { FileContent, FileSyncResult, Project, ProjectFile } from '../types'
+import type { FileAnalysis, FileContent, FileSyncResult, Project, ProjectFile, ProjectSettings } from '../types'
 import Modal from './Modal'
 
 type Props = {
@@ -17,6 +18,7 @@ type SelectionStats = {
   selected: number
   accepted: number
   ignoredDirectories: number
+  customExcluded: number
   unsupported: number
   oversized: number
 }
@@ -54,6 +56,23 @@ const supportedExtensions = new Set([
   'hwp', 'hwpx', 'rtf',
 ])
 const sensitiveNames = new Set(['.env', '.env.local', '.env.production', 'id_rsa', 'id_ed25519'])
+
+const matchesGlob = (path: string, glob: string) => {
+  const normalizedPath = path.toLowerCase()
+  const normalizedGlob = glob.toLowerCase().replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/$/, '')
+  if (!normalizedGlob.includes('*') && !normalizedGlob.includes('?')) {
+    return normalizedPath === normalizedGlob || normalizedPath.startsWith(`${normalizedGlob}/`)
+  }
+  let regex = '^'
+  for (let index = 0; index < normalizedGlob.length; index++) {
+    const value = normalizedGlob[index]
+    if (value === '*' && normalizedGlob[index + 1] === '*') { regex += '.*'; index++ }
+    else if (value === '*') regex += '[^/]*'
+    else if (value === '?') regex += '[^/]'
+    else regex += value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  }
+  return new RegExp(`${regex}$`).test(normalizedPath)
+}
 
 const formatBytes = (bytes: number) => {
   if (bytes < 1024) return `${bytes} B`
@@ -192,6 +211,11 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
   const [files, setFiles] = useState<ProjectFile[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [fileContent, setFileContent] = useState<FileContent | null>(null)
+  const [fileAnalysis, setFileAnalysis] = useState<FileAnalysis | null>(null)
+  const [tagModalOpen, setTagModalOpen] = useState(false)
+  const [addedTagText, setAddedTagText] = useState('')
+  const [excludedTagText, setExcludedTagText] = useState('')
+  const [savingTags, setSavingTags] = useState(false)
   const [editor, setEditor] = useState('')
   const [search, setSearch] = useState('')
   const [expandedDirectories, setExpandedDirectories] = useState<Set<string>>(new Set())
@@ -204,10 +228,13 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
   const [saving, setSaving] = useState(false)
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [selectionStats, setSelectionStats] = useState<SelectionStats | null>(null)
+  const [projectSettings, setProjectSettings] = useState<ProjectSettings | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const [syncElapsed, setSyncElapsed] = useState(0)
   const [fullSync, setFullSync] = useState(true)
+  const [forceReindex, setForceReindex] = useState(false)
+  const [syncMode, setSyncMode] = useState<'FULL' | 'SELECTED'>('FULL')
   const [scope, setScope] = useState('')
   const [syncResult, setSyncResult] = useState<FileSyncResult | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
@@ -220,6 +247,34 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
 
   const selected = files.find(file => file.id === selectedId) ?? null
   const dirty = fileContent ? editor !== fileContent.content : false
+
+  const openTagEditor = () => {
+    if (!selected) return
+    setAddedTagText(selected.userAddedTags.join(', '))
+    setExcludedTagText(selected.userExcludedTags.join(', '))
+    setTagModalOpen(true)
+  }
+
+  const parsedTags = (value: string) => Array.from(new Set(value.split(',')
+    .map(tag => tag.trim().toLowerCase()).filter(Boolean)))
+
+  const saveTags = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!selected) return
+    setSavingTags(true)
+    try {
+      const updated = await api.files.updateTags(project.id, selected.id,
+        parsedTags(addedTagText), parsedTags(excludedTagText))
+      setFiles(current => current.map(file => file.id === updated.id ? updated : file))
+      setFileContent(current => current ? { ...current, file: updated } : current)
+      const analysis = await api.files.analysis(project.id, selected.id)
+      setFileAnalysis(analysis)
+      setTagModalOpen(false)
+      notify('파일 태그 보정값을 저장했습니다.')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '파일 태그를 저장하지 못했습니다.', 'error')
+    } finally { setSavingTags(false) }
+  }
   const normalizedSearch = search.trim().toLowerCase()
   const visibleFiles = useMemo(
     () => normalizedSearch ? files.filter(file => file.relativePath.toLowerCase().includes(normalizedSearch)) : files,
@@ -249,11 +304,14 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
   useEffect(() => {
     setSelectedId(null)
     setFileContent(null)
+    setFileAnalysis(null)
     setSyncResult(null)
     setSelectionStats(null)
     setSearch('')
     setExpandedDirectories(new Set())
     loadFiles(false)
+    api.projects.settings(project.id).then(setProjectSettings)
+      .catch(error => notify(error instanceof Error ? error.message : '분석 제외 설정을 불러오지 못했습니다.', 'error'))
   }, [project.id])
 
   useEffect(() => {
@@ -349,6 +407,7 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
     const selectedFiles = Array.from(event.target.files ?? [])
     const accepted: File[] = []
     let ignoredDirectoryCount = 0
+    let customExcludedCount = 0
     let unsupportedCount = 0
     let oversizedCount = 0
 
@@ -356,6 +415,7 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
       const relativePath = (file.webkitRelativePath || file.name).replaceAll('\\', '/')
       const segments = relativePath.toLowerCase().split('/')
       const fileName = segments.at(-1) ?? ''
+      const projectRelativePath = segments.length > 1 ? segments.slice(1).join('/') : segments.join('/')
       if (segments.some(segment => ignoredDirectories.has(segment))) {
         ignoredDirectoryCount++
         continue
@@ -367,6 +427,11 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
       }
       const dot = fileName.lastIndexOf('.')
       const extension = dot < 0 ? '' : fileName.slice(dot + 1)
+      if (projectSettings && (projectSettings.excludedExtensions.includes(extension)
+        || projectSettings.excludedPathPatterns.some(pattern => matchesGlob(projectRelativePath, pattern)))) {
+        customExcludedCount++
+        continue
+      }
       if (extension && !supportedExtensions.has(extension)) {
         unsupportedCount++
         continue
@@ -382,6 +447,7 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
       selected: selectedFiles.length,
       accepted: accepted.length,
       ignoredDirectories: ignoredDirectoryCount,
+      customExcluded: customExcludedCount,
       unsupported: unsupportedCount,
       oversized: oversizedCount,
     }
@@ -408,9 +474,14 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
   useEffect(() => {
     if (!selected) {
       setFileContent(null)
+      setFileAnalysis(null)
       setEditor('')
       return
     }
+    setFileAnalysis(null)
+    api.files.analysis(project.id, selected.id)
+      .then(setFileAnalysis)
+      .catch(error => notify(error instanceof Error ? error.message : '파일 분석 정보를 불러오지 못했습니다.', 'error'))
     if (selected.category === 'DOCUMENT') {
       setFileContent(null)
       setEditor('')
@@ -423,10 +494,16 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
 
   const syncDirectory = async () => {
     if (!pendingFiles.length) return
+    const scopePaths = Array.from(new Set(scope.split(/[\n,]+/).map(value => value.trim()).filter(Boolean)))
+    if (syncMode === 'SELECTED' && scopePaths.length === 0) {
+      notify('선택 동기화할 파일 또는 디렉터리 경로를 입력해 주세요.', 'error')
+      return
+    }
     setUploadProgress(0)
     setSyncing(true)
     try {
-      const result = await api.files.sync(project.id, pendingFiles, fullSync, scope, setUploadProgress)
+      const result = await api.files.sync(project.id, pendingFiles, fullSync,
+        syncMode === 'SELECTED', scopePaths, forceReindex, setUploadProgress)
       setSyncResult(result)
       setPendingFiles([])
       setSelectionStats(null)
@@ -448,6 +525,7 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
       const saved = await api.files.write(project.id, selected.relativePath, editor, selected.id)
       setFiles(current => current.map(file => file.id === saved.id ? saved : file))
       setFileContent({ ...fileContent, file: saved, content: editor })
+      setFileAnalysis(await api.files.analysis(project.id, selected.id))
       notify('파일을 저장했습니다.')
     } catch (error) {
       notify(error instanceof Error ? error.message : '파일 저장에 실패했습니다.', 'error')
@@ -574,17 +652,20 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
         {pendingFiles.length > 0 && (
           <div className="sync-box">
             <strong>{pendingFiles.length}개 파일 준비됨</strong>
-            {selectionStats && selectionStats.selected !== selectionStats.accepted && <small className="selection-filter-summary">전체 {selectionStats.selected.toLocaleString()}개 중 폴더 제외 {selectionStats.ignoredDirectories.toLocaleString()} · 형식/민감 파일 제외 {selectionStats.unsupported.toLocaleString()} · 대용량 제외 {selectionStats.oversized.toLocaleString()}</small>}
-            <label className="check-row"><input type="checkbox" checked={fullSync} onChange={event => setFullSync(event.target.checked)} />누락 파일 삭제</label>
-            <input value={scope} onChange={event => setScope(event.target.value)} placeholder="선택 범위 (선택사항)" />
+            {selectionStats && selectionStats.selected !== selectionStats.accepted && <small className="selection-filter-summary">전체 {selectionStats.selected.toLocaleString()}개 중 폴더 제외 {selectionStats.ignoredDirectories.toLocaleString()} · 사용자 규칙 제외 {selectionStats.customExcluded.toLocaleString()} · 형식/민감 파일 제외 {selectionStats.unsupported.toLocaleString()} · 대용량 제외 {selectionStats.oversized.toLocaleString()}</small>}
+            <div className="sync-mode-selector"><button className={syncMode === 'FULL' ? 'active' : ''} onClick={() => setSyncMode('FULL')}>전체 동기화</button><button className={syncMode === 'SELECTED' ? 'active' : ''} onClick={() => setSyncMode('SELECTED')}>선택 범위</button></div>
+            <label className="check-row"><input type="checkbox" checked={fullSync} onChange={event => setFullSync(event.target.checked)} />{syncMode === 'SELECTED' ? '선택 범위의 누락 파일 삭제' : '누락 파일 삭제'}</label>
+            <label className="check-row"><input type="checkbox" checked={forceReindex} onChange={event => setForceReindex(event.target.checked)} />동일 파일도 다시 분석</label>
+            {syncMode === 'SELECTED' && <textarea className="sync-scope-input" value={scope} onChange={event => setScope(event.target.value)} placeholder={'src/main/java\nclient/src/pages/Login.tsx'} />}
             <div className="inline-actions"><button className="small-button" onClick={() => { setPendingFiles([]); setSelectionStats(null); if (directoryInput.current) directoryInput.current.value = '' }}>취소</button><button className="small-button accent" onClick={syncDirectory} disabled={syncing}>{syncing ? '동기화 중…' : '동기화'}</button></div>
           </div>
         )}
         {syncResult && (
           <div className="sync-result">
             <button className="sync-summary" onClick={() => setSyncResult(null)} title="결과 닫기">
-              <Check size={15} /><span>추가 {syncResult.added} · 수정 {syncResult.modified} · 삭제 {syncResult.deleted} · 제외 {syncResult.ignored}</span>
+              <Check size={15} /><span>추가 {syncResult.added} · 수정 {syncResult.modified} · 동일 {syncResult.unchanged} · 삭제 {syncResult.deleted} · 제외 {syncResult.ignored}</span>
             </button>
+            {syncResult.scopedSync && <p className="sync-scope-summary">선택 범위: {syncResult.scopePaths.join(' · ')}</p>}
             <div className="sync-change-list">{syncResult.changes.slice(0, 20).map((change, index) => <div key={`${change.relativePath}-${index}`}><b className={change.changeType.toLowerCase()}>{changeLabels[change.changeType]}</b><span title={change.relativePath}>{change.relativePath}</span>{change.reason && <small>{change.reason}</small>}</div>)}{syncResult.changes.length > 20 && <p>외 {syncResult.changes.length - 20}개 변경</p>}</div>
           </div>
         )}
@@ -630,6 +711,19 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
                 {fileContent && <button className="small-button accent" onClick={saveCurrent} disabled={!dirty || saving}><Save size={15} />{saving ? '저장 중' : '저장'}</button>}
               </div>
             </div>
+            <div className="file-tags-panel">
+              <div><Tags size={15} /><strong>파일 태그</strong>{selected.tags.length === 0 && <small>태그 없음</small>}{selected.tags.map(tag => <span className={selected.userAddedTags.includes(tag) ? 'tag-chip custom' : 'tag-chip'} key={tag}>{tag}</span>)}</div>
+              <button className="small-button" onClick={openTagEditor}>태그 보정</button>
+            </div>
+            <details className="file-analysis-panel" open>
+              <summary><GitCompareArrows size={15} /><strong>파일 분석 상세</strong><span className={`analysis-status ${fileAnalysis?.status?.toLowerCase() ?? 'pending'}`}>{fileAnalysis?.status ?? '불러오는 중'}</span></summary>
+              {fileAnalysis ? <div className="file-analysis-content">
+                <dl><dt>전체 경로</dt><dd title={selected.relativePath}>{selected.relativePath}</dd><dt>역할</dt><dd>{fileAnalysis.role || '분류되지 않음'}</dd><dt>분석 시각</dt><dd>{fileAnalysis.analyzedAt ? new Date(fileAnalysis.analyzedAt).toLocaleString('ko-KR') : '분석 전'}</dd></dl>
+                <p>{fileAnalysis.summary || fileAnalysis.message || '저장된 분석 요약이 없습니다.'}</p>
+                {fileAnalysis.message && <small>{fileAnalysis.message}</small>}
+                <div className="analysis-tag-groups"><span><b>자동</b>{fileAnalysis.automaticTags.map(tag => <code key={`auto-${tag}`}>{tag}</code>)}</span><span><b>사용자 추가</b>{fileAnalysis.userAddedTags.length ? fileAnalysis.userAddedTags.map(tag => <code key={`added-${tag}`}>{tag}</code>) : <i>없음</i>}</span><span><b>사용자 제외</b>{fileAnalysis.userExcludedTags.length ? fileAnalysis.userExcludedTags.map(tag => <code key={`excluded-${tag}`}>{tag}</code>) : <i>없음</i>}</span></div>
+              </div> : <p className="analysis-loading">분석 정보를 불러오는 중입니다.</p>}
+            </details>
             {selected.category === 'DOCUMENT' ? (
               <div className="document-preview"><FileText size={38} /><h3>{selected.fileName}</h3><p>문서 본문 미리보기는 확장 기능입니다. 현재는 원본 저장과 다운로드를 지원합니다.</p><a className="primary-button" href={api.files.downloadUrl(project.id, selected.id)}>원본 다운로드</a></div>
             ) : (
@@ -640,6 +734,8 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
                   <dl><dt>언어</dt><dd>{selected.language || selected.category}</dd><dt>크기</dt><dd>{formatBytes(selected.sizeBytes)}</dd><dt>해시</dt><dd title={selected.sha256}>{selected.sha256.slice(0, 10)}…</dd></dl>
                   <h4>심볼 {fileContent?.symbols.length ?? 0}</h4>
                   {fileContent?.symbols.map(symbol => <button key={symbol.id} onClick={() => goToLine(symbol.lineNumber)}><Code2 size={13} /><span>{symbol.name}</span><small>L{symbol.lineNumber}</small></button>)}
+                  <h4>Import {fileContent?.references.length ?? 0}</h4>
+                  {fileContent?.references.map(reference => <button key={`reference-${reference.id}`} onClick={() => goToLine(reference.lineNumber)} title={reference.target}><GitCompareArrows size={13} /><span>{reference.target}</span><small>L{reference.lineNumber}</small></button>)}
                 </aside>
               </div>
             )}
@@ -653,6 +749,18 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
             <label>상대 경로<input autoFocus value={newPath} onChange={event => setNewPath(event.target.value)} placeholder="src/main/java/example/NewFile.java" /></label>
             <label>초기 내용<textarea className="tall" value={newContent} onChange={event => setNewContent(event.target.value)} placeholder="파일 내용을 입력하세요." /></label>
             <div className="modal-actions"><button type="button" className="ghost-button" onClick={() => setCreateOpen(false)}>취소</button><button className="primary-button" disabled={!newPath.trim()}>파일 생성</button></div>
+          </form>
+        </Modal>
+      )}
+
+      {tagModalOpen && selected && (
+        <Modal title="파일 태그 보정" onClose={() => setTagModalOpen(false)}>
+          <form className="form-stack" onSubmit={saveTags}>
+            <p className="form-help">자동 태그는 재분석되며, 여기서 추가하거나 제외한 값은 이후 동기화에도 유지됩니다.</p>
+            <label>자동 분석 태그<div className="tag-preview">{selected.automaticTags.map(tag => <code key={tag}>{tag}</code>)}</div></label>
+            <label>사용자 추가 태그<input value={addedTagText} onChange={event => setAddedTagText(event.target.value)} placeholder="domain, login, security" /><small>영문·숫자·점·밑줄·하이픈만 사용하며 쉼표로 구분합니다.</small></label>
+            <label>제외할 자동 태그<input value={excludedTagText} onChange={event => setExcludedTagText(event.target.value)} placeholder="api, controller" /></label>
+            <div className="modal-actions"><button type="button" className="ghost-button" onClick={() => setTagModalOpen(false)}>취소</button><button className="primary-button" disabled={savingTags}>{savingTags ? '저장 중' : '저장'}</button></div>
           </form>
         </Modal>
       )}

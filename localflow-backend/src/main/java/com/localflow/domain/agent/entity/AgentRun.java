@@ -4,6 +4,7 @@ import com.localflow.domain.agent.domain.AgentRunStatus;
 import com.localflow.domain.agent.domain.ExecutionMode;
 import com.localflow.domain.project.entity.Project;
 import com.localflow.domain.provider.domain.AiProviderType;
+import com.localflow.domain.provider.domain.ProviderErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -68,15 +69,60 @@ public class AgentRun {
     private String changesJson;
 
     @Lob
+    private String inputSnapshotJson;
+
+    @Lob
     private String resultMessage;
+
+    @Lob
+    private String applicationResultJson;
+
+    @Lob
+    private String taskExecutionsJson;
+
+    @Lob
+    private String planRevisionsJson;
+
+    @Lob
+    private String validationResultsJson;
+
+    @Lob
+    private String usageSummaryJson;
 
     @Column(length = 2000)
     private String errorMessage;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 40)
+    private ProviderErrorCode providerErrorCode;
+
+    private Boolean errorRetryable;
+
+    @Column(length = 1000)
+    private String errorRecommendedAction;
+
+    @Column(length = 36)
+    private String retryOfRunId;
+
+    @Column(length = 36)
+    private String retriedByRunId;
+
+    @Column(length = 36)
+    private String sourceMessageId;
+
     private Integer inputTokens;
     private Integer outputTokens;
 
+    @Column(nullable = false)
+    private int providerRetryCount;
+
+    private Instant lastProviderRetryAt;
+
     private Instant completedAt;
+
+    private Instant cancelRequestedAt;
+
+    private Instant cancelledAt;
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
@@ -103,9 +149,53 @@ public class AgentRun {
         return run;
     }
 
+    public static AgentRun retryOf(AgentRun source) {
+        AgentRun retry = draft(source.project, source.prompt, source.executionMode,
+                source.preferredGenerationProvider, source.preferredModel);
+        retry.retryOfRunId = source.id;
+        retry.sourceMessageId = source.sourceMessageId;
+        return retry;
+    }
+
+    public void linkSourceMessage(String messageId) {
+        this.sourceMessageId = messageId == null || messageId.isBlank() ? null : messageId;
+        touch();
+    }
+
+    public void markRetriedBy(String runId) {
+        if (this.retriedByRunId != null && !this.retriedByRunId.equals(runId)) {
+            throw new IllegalStateException("이미 재시도 실행이 생성되었습니다.");
+        }
+        this.retriedByRunId = runId;
+        touch();
+    }
+
+    public void requestCancellation() {
+        if (this.cancelRequestedAt == null) {
+            this.cancelRequestedAt = Instant.now();
+        }
+        this.status = AgentRunStatus.CANCEL_REQUESTED;
+        touch();
+    }
+
     public void cancel() {
+        if (this.cancelRequestedAt == null) {
+            this.cancelRequestedAt = Instant.now();
+        }
         this.status = AgentRunStatus.CANCELLED;
-        this.updatedAt = Instant.now();
+        this.cancelledAt = Instant.now();
+        this.completedAt = this.cancelledAt;
+        touch();
+    }
+
+    public void queue() {
+        this.status = AgentRunStatus.PENDING;
+        this.errorMessage = null;
+        this.providerErrorCode = null;
+        this.errorRetryable = null;
+        this.errorRecommendedAction = null;
+        this.completedAt = null;
+        touch();
     }
 
     public void startDeciding() {
@@ -148,8 +238,57 @@ public class AgentRun {
         touch();
     }
 
+    public void startValidating() {
+        this.status = AgentRunStatus.VALIDATING;
+        touch();
+    }
+
     public void recordChanges(String changesJson) {
         this.changesJson = changesJson;
+        touch();
+    }
+
+    public void recordInputSnapshot(String inputSnapshotJson) {
+        this.inputSnapshotJson = inputSnapshotJson;
+        touch();
+    }
+
+    public void recordApplicationResult(String applicationResultJson) {
+        this.applicationResultJson = applicationResultJson;
+        touch();
+    }
+
+    public void recordTaskExecutions(String taskExecutionsJson) {
+        this.taskExecutionsJson = taskExecutionsJson;
+        touch();
+    }
+
+    public void recordPlanRevisions(String planRevisionsJson) {
+        this.planRevisionsJson = planRevisionsJson;
+        touch();
+    }
+
+    public void recordValidationResults(String validationResultsJson) {
+        this.validationResultsJson = validationResultsJson;
+        touch();
+    }
+
+    public void recordUsageSummary(String usageSummaryJson) {
+        this.usageSummaryJson = usageSummaryJson;
+        touch();
+    }
+
+    public void recordProviderRetry() {
+        this.providerRetryCount++;
+        this.lastProviderRetryAt = Instant.now();
+        touch();
+    }
+
+    public void requireRecovery(String message, String applicationResultJson) {
+        this.applicationResultJson = applicationResultJson;
+        this.errorMessage = message;
+        this.status = AgentRunStatus.RECOVERY_REQUIRED;
+        this.completedAt = Instant.now();
         touch();
     }
 
@@ -167,8 +306,29 @@ public class AgentRun {
         touch();
     }
 
+    public void completePartially(String decisionJson, String planJson, String message,
+                                  String model, Integer inputTokens, Integer outputTokens) {
+        complete(decisionJson, planJson, message, model, inputTokens, outputTokens);
+        this.status = AgentRunStatus.PARTIALLY_COMPLETED;
+        touch();
+    }
+
     public void fail(String message) {
         this.errorMessage = message == null ? "알 수 없는 실행 오류" : message;
+        this.providerErrorCode = null;
+        this.errorRetryable = false;
+        this.errorRecommendedAction = null;
+        this.status = AgentRunStatus.FAILED;
+        this.completedAt = Instant.now();
+        touch();
+    }
+
+    public void failProvider(String message, ProviderErrorCode errorCode,
+                             boolean retryable, String recommendedAction) {
+        this.errorMessage = message == null ? "AI 제공자 호출에 실패했습니다." : message;
+        this.providerErrorCode = errorCode;
+        this.errorRetryable = retryable;
+        this.errorRecommendedAction = recommendedAction;
         this.status = AgentRunStatus.FAILED;
         this.completedAt = Instant.now();
         touch();
@@ -189,11 +349,27 @@ public class AgentRun {
     public String getDecisionJson() { return decisionJson; }
     public String getPlanJson() { return planJson; }
     public String getChangesJson() { return changesJson; }
+    public String getInputSnapshotJson() { return inputSnapshotJson; }
     public String getResultMessage() { return resultMessage; }
+    public String getApplicationResultJson() { return applicationResultJson; }
+    public String getTaskExecutionsJson() { return taskExecutionsJson; }
+    public String getPlanRevisionsJson() { return planRevisionsJson; }
+    public String getValidationResultsJson() { return validationResultsJson; }
+    public String getUsageSummaryJson() { return usageSummaryJson; }
     public String getErrorMessage() { return errorMessage; }
+    public ProviderErrorCode getProviderErrorCode() { return providerErrorCode; }
+    public Boolean getErrorRetryable() { return errorRetryable; }
+    public String getErrorRecommendedAction() { return errorRecommendedAction; }
+    public String getRetryOfRunId() { return retryOfRunId; }
+    public String getRetriedByRunId() { return retriedByRunId; }
+    public String getSourceMessageId() { return sourceMessageId; }
     public Integer getInputTokens() { return inputTokens; }
     public Integer getOutputTokens() { return outputTokens; }
+    public int getProviderRetryCount() { return providerRetryCount; }
+    public Instant getLastProviderRetryAt() { return lastProviderRetryAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public Instant getCompletedAt() { return completedAt; }
+    public Instant getCancelRequestedAt() { return cancelRequestedAt; }
+    public Instant getCancelledAt() { return cancelledAt; }
 }

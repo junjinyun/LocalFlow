@@ -47,7 +47,8 @@ public class JevDecisionProvider implements DecisionProvider {
     @Override
     public DecisionResult decide(DecisionRequest request) {
         if (!available()) {
-            throw new ProviderCallException(providerType(), "OPENROUTER_API_KEY가 설정되지 않았습니다.");
+            throw ProviderCallException.notConfigured(
+                    providerType(), "OpenRouter/JEV API가 설정되지 않았습니다.");
         }
 
         Map<String, String> targets = targets(request.candidateFiles());
@@ -76,17 +77,33 @@ public class JevDecisionProvider implements DecisionProvider {
                             tags);
                 }
             }
+            if (targets.size() > 1) {
+                for (int slot = 0; slot < 3; slot++) {
+                    choiceQuestion(questions, taskTargetQuestion(taskIndex, slot),
+                            "For task '" + request.taskUnits().get(taskIndex)
+                                    + "', choose a project file that should be inspected or changed, or none. "
+                                    + "Prefer a different file in each slot.", targets);
+                }
+            }
         }
 
         JsonNode response = httpClient.post(providerType(), endpoint(), body,
                 Map.of("Authorization", "Bearer " + properties.apiKey()));
         JsonNode answers = response.path("answers");
+        requireCoreAnswers(answers);
         String action = answerChoice(answers.path("action"), "ANSWER_ONLY");
         String targetKey = answerChoice(answers.path("target"), "none");
         double riskScore = answers.path("risk").path("score").asDouble(0.0);
         String risk = riskScore >= 1.5 ? "HIGH" : riskScore >= 0.75 ? "MEDIUM" : "LOW";
         boolean needsApproval = answers.path("needs_human").path("noul").asDouble(0.0) >= 0.5;
-        if (!ACTIONS.containsKey(action)) action = "ANSWER_ONLY";
+        if (!ACTIONS.containsKey(action)) {
+            throw ProviderCallException.invalidResponse(providerType(),
+                    "JEV가 허용되지 않은 작업 유형을 반환했습니다.");
+        }
+        if (!targets.containsKey(targetKey)) {
+            throw ProviderCallException.invalidResponse(providerType(),
+                    "JEV가 후보에 없는 대상 파일을 반환했습니다.");
+        }
         String targetPath = "none".equals(targetKey) ? null : targets.get(targetKey);
         List<TaskScope> taskScopes = new ArrayList<>();
         Set<String> selectedTags = new LinkedHashSet<>();
@@ -97,11 +114,27 @@ public class JevDecisionProvider implements DecisionProvider {
             Set<String> taskTags = new LinkedHashSet<>();
             for (int slot = 0; slot < 2; slot++) {
                 String tagKey = answerChoice(answers.path(taskTagQuestion(taskIndex, slot)), "none");
+                if (!tags.containsKey(tagKey)) {
+                    throw ProviderCallException.invalidResponse(providerType(),
+                            "JEV가 후보에 없는 파일 태그를 반환했습니다.");
+                }
                 String tag = tags.get(tagKey);
                 if (tag != null && !"none".equals(tagKey)) taskTags.add(tag);
             }
+            Set<String> taskPaths = new LinkedHashSet<>();
+            for (int slot = 0; slot < 3; slot++) {
+                String targetKeyForTask = answerChoice(
+                        answers.path(taskTargetQuestion(taskIndex, slot)), "none");
+                if (!targets.containsKey(targetKeyForTask)) {
+                    throw ProviderCallException.invalidResponse(providerType(),
+                            "JEV가 후보에 없는 작업 대상 파일을 반환했습니다.");
+                }
+                String path = targets.get(targetKeyForTask);
+                if (path != null && !"none".equals(targetKeyForTask)) taskPaths.add(path);
+            }
             selectedTags.addAll(taskTags);
-            taskScopes.add(new TaskScope(request.taskUnits().get(taskIndex), List.copyOf(taskTags)));
+            taskScopes.add(new TaskScope(request.taskUnits().get(taskIndex),
+                    List.copyOf(taskTags), List.copyOf(taskPaths)));
         }
         return new DecisionResult(action, targetPath, List.copyOf(selectedTags), taskScopes,
                 risk, needsApproval,
@@ -136,6 +169,10 @@ public class JevDecisionProvider implements DecisionProvider {
         return "task_" + taskIndex + "_valid";
     }
 
+    private String taskTargetQuestion(int taskIndex, int slot) {
+        return "task_" + taskIndex + "_target_" + slot;
+    }
+
     private void choiceQuestion(ObjectNode questions, String id, String instructions,
                                 Map<String, String> options) {
         ObjectNode question = questions.putObject(id);
@@ -156,6 +193,18 @@ public class JevDecisionProvider implements DecisionProvider {
     private String answerChoice(JsonNode answer, String fallback) {
         String value = answer.path("choice").asText();
         return value.isBlank() ? fallback : value;
+    }
+
+    private void requireCoreAnswers(JsonNode answers) {
+        boolean valid = answers.isObject()
+                && answers.path("action").hasNonNull("choice")
+                && answers.path("target").hasNonNull("choice")
+                && answers.path("risk").hasNonNull("score")
+                && answers.path("needs_human").hasNonNull("noul");
+        if (!valid) {
+            throw ProviderCallException.invalidResponse(providerType(),
+                    "JEV 판단 응답에 필수 필드가 누락되었습니다.");
+        }
     }
 
     private String endpoint() {

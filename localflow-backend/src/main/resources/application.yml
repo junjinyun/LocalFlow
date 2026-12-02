@@ -65,9 +65,19 @@ localflow:
       - target
       - vendor
       - venv
+  validation:
+    # 업로드된 프로젝트 스크립트를 로컬 PC에서 실행하므로 기본적으로 끄어 둡니다.
+    enabled: ${VALIDATION_EXECUTION_ENABLED:false}
+    timeout: ${VALIDATION_TIMEOUT:3m}
+    max-output-chars: ${VALIDATION_MAX_OUTPUT_CHARS:20000}
+    max-concurrent-processes: ${VALIDATION_MAX_CONCURRENT_PROCESSES:1}
   ai:
-    context-max-chars: ${AI_CONTEXT_MAX_CHARS:60000}
+    context-max-chars: ${AI_CONTEXT_MAX_CHARS:32000}
     max-operations: ${AI_MAX_OPERATIONS:20}
+    retry:
+      max-attempts: ${AI_PROVIDER_RETRY_MAX_ATTEMPTS:3}
+      initial-delay: ${AI_PROVIDER_RETRY_INITIAL_DELAY:1s}
+      max-delay: ${AI_PROVIDER_RETRY_MAX_DELAY:8s}
     openai:
       api-key: ${OPENAI_API_KEY:}
       base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
@@ -79,11 +89,39 @@ localflow:
       base-url: ${JEV_BASE_URL:https://openrouter.ai/api/alpha/decisions}
       model: ${JEV_MODEL:typesafe/jev-1.13}
     ollama:
+      enabled: ${OLLAMA_ENABLED:false}
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-      model: ${OLLAMA_MODEL:qwen3:8b}
+      model: ${OLLAMA_MODEL:qwen3.5:4b-q4_K_M}
+      probe-model: ${OLLAMA_PROBE_MODEL:qwen2.5-coder:3b}
+      status-cache-ttl: ${OLLAMA_STATUS_CACHE_TTL:5s}
+      status-timeout: ${OLLAMA_STATUS_TIMEOUT:2s}
+      temperature: ${OLLAMA_TEMPERATURE:0}
+      seed: ${OLLAMA_SEED:42}
+      think: ${OLLAMA_THINK:false}
+      num-predict: ${OLLAMA_NUM_PREDICT:4096}
+      num-ctx: ${OLLAMA_NUM_CTX:8192}
+      keep-alive: ${OLLAMA_KEEP_ALIVE:10m}
+      request-timeout: ${OLLAMA_REQUEST_TIMEOUT:10m}
+      queue-timeout: ${OLLAMA_QUEUE_TIMEOUT:15m}
+      max-concurrent-requests: ${OLLAMA_MAX_CONCURRENT_REQUESTS:1}
+      structured-output-retries: ${OLLAMA_STRUCTURED_OUTPUT_RETRIES:1}
     vertex-ai:
       credentials-base64: ${VERTEX_AI_SERVICE_ACCOUNT_BASE64:}
       project-id: ${VERTEX_AI_PROJECT:}
       location: ${VERTEX_AI_LOCATION:us-central1}
       model: ${VERTEX_AI_MODEL:gemini-2.5-flash}
       models: ${VERTEX_AI_MODELS:gemini-2.5-flash,gemini-2.5-pro,gemini-2.5-flash-lite}
+    gemini-cli:
+      enabled: ${GEMINI_CLI_ENABLED:false}
+      command: ${GEMINI_CLI_COMMAND:gemini}
+      model: ${GEMINI_CLI_MODEL:auto}
+      models: ${GEMINI_CLI_MODELS:auto}
+      status-cache-ttl: ${GEMINI_CLI_STATUS_CACHE_TTL:10s}
+      status-timeout: ${GEMINI_CLI_STATUS_TIMEOUT:5s}
+      request-timeout: ${GEMINI_CLI_REQUEST_TIMEOUT:10m}
+      queue-timeout: ${GEMINI_CLI_QUEUE_TIMEOUT:15m}
+      max-concurrent-requests: ${GEMINI_CLI_MAX_CONCURRENT_REQUESTS:1}
+      structured-output-retries: ${GEMINI_CLI_STRUCTURED_OUTPUT_RETRIES:1}
+  ai-cost:
+    currency: ${AI_COST_CURRENCY:USD}
+    rates: ${AI_COST_RATES:}
