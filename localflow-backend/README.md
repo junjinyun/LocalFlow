@@ -7,6 +7,7 @@ LocalFlow AI의 Spring Boot 백엔드입니다.
 ## 구현 범위
 
 - 프로젝트 생성·조회·수정·삭제 및 프로젝트별 실행/파일 권한 설정
+- 공개 GitHub HTTPS 저장소와 선택 브랜치를 프로젝트 사본으로 가져오기
 - 디렉터리 초기 업로드와 재동기화
   - SHA-256 기준 추가·수정·유지·삭제 감지
   - 선택 범위 동기화 지원
@@ -18,7 +19,7 @@ LocalFlow AI의 Spring Boot 백엔드입니다.
 - Java/Python/JavaScript/TypeScript 계열 기본 코드 심볼 인덱싱
 - 텍스트 파일 생성·수정·이동·삭제 및 작업 완료 ZIP 다운로드
 - 프로젝트별 프롬프트/인수인계 기록과 명시적 기억 CRUD
-- OpenRouter의 TypeSafe Jev 또는 로컬 휴리스틱을 이용한 작업 유형·대상 파일·위험도 판단
+- 로컬 휴리스틱을 이용한 작업 유형·대상 파일·위험도 판단
 - OpenAI Responses API, Google Vertex AI Gemini, 공식 Gemini CLI, 로컬 Ollama 중 선택 실행
 - AI JSON 계획 검증, 사용자 승인 대기, 업로드된 작업 사본에 파일 생성·수정·이동·삭제 적용
 - 제공자·모델·입출력 토큰·결과·오류가 포함된 실행 기록
@@ -46,10 +47,7 @@ Copy-Item .env.example .env
 $env:OPENAI_API_KEY='sk-...'
 $env:OPENAI_MODEL='gpt-5-mini'
 
-# OpenRouter TypeSafe Jev 의사결정 계층 (선택 사항, 없으면 로컬 규칙 사용)
-$env:OPENROUTER_API_KEY='sk-or-v1-...'
-$env:JEV_BASE_URL='https://openrouter.ai/api/alpha/decisions'
-$env:JEV_MODEL='typesafe/jev-1.13'
+# 최종 제출 환경에서는 OPENROUTER_API_KEY를 설정하지 않아 로컬 휴리스틱을 사용합니다.
 
 # Google Cloud Vertex AI 서비스 계정 JSON 전체를 Base64 한 줄로 변환
 $serviceAccountJson='C:\secure\vertex-service-account.json'
@@ -81,7 +79,11 @@ $env:GEMINI_CLI_MAX_CONCURRENT_REQUESTS='1'
 .\gradlew.bat bootRun
 ```
 
-`OPENAI_BASE_URL`, `JEV_BASE_URL`도 호환 서버를 사용할 때 재정의할 수 있습니다. Jev 판단은 OpenRouter Decisions API를 사용하며 모델 ID는 `typesafe/jev-1.13`입니다. 기본 개인정보 모드는 `LOCAL_ONLY`이므로 OpenAI·Vertex AI·Gemini CLI·Jev를 사용하려면 프로젝트 설정에서 `EXTERNAL_ALLOWED`로 바꿔야 합니다. 로컬 전용에서는 `localhost`, `127.0.0.0/8`, `::1` Ollama 주소만 허용하고 `:cloud`, `*-cloud` 계열 모델을 차단합니다.
+`OPENAI_BASE_URL`은 호환 서버를 사용할 때 재정의할 수 있습니다. 최종 제출·배포 환경에서는 Jev/OpenRouter 자격 증명을 주입하지 않고 로컬 휴리스틱을 사용합니다. 기본 개인정보 모드는 `LOCAL_ONLY`이므로 OpenAI·Vertex AI·Gemini CLI를 사용하려면 프로젝트 설정에서 `EXTERNAL_ALLOWED`로 바꿔야 합니다. 로컬 전용에서는 `localhost`, `127.0.0.0/8`, `::1` Ollama 주소만 허용하고 `:cloud`, `*-cloud` 계열 모델을 차단합니다.
+
+### GitHub 저장소 가져오기 범위
+
+`POST /api/projects/imports/github`는 `github.com`의 공개 HTTPS 저장소와 선택 브랜치를 shallow clone한 뒤 기존 업로드 분석 흐름에 연결합니다. 비공개 저장소 인증, GitHub 로그인, 원격 push, 커밋·브랜치·Pull Request·Issue 생성은 지원하지 않습니다.
 
 #### Gemini CLI 준비
 

@@ -10,6 +10,13 @@ export type Project = {
   updatedAt: string
 }
 
+export type GitHubProjectImport = {
+  project: Project
+  files: FileSyncResult
+  repositoryUrl: string
+  branch: string | null
+}
+
 export type ExecutionMode = 'CONFIRM_EVERY_STEP' | 'BALANCED' | 'AUTONOMOUS'
 export type PermissionPolicy = 'ALLOW' | 'CONFIRM' | 'DENY'
 export type PrivacyMode = 'LOCAL_ONLY' | 'EXTERNAL_ALLOWED'
@@ -24,6 +31,7 @@ export type ProjectSettings = {
   movePolicy: PermissionPolicy
   deletePolicy: PermissionPolicy
   executePolicy: PermissionPolicy
+  autoValidationEnabled: boolean
   excludedPathPatterns: string[]
   excludedExtensions: string[]
   updatedAt: string
@@ -46,7 +54,13 @@ export type ProjectFile = {
 }
 
 export type CodeSymbol = { id: number; name: string; type: string; lineNumber: number }
-export type FileContent = { file: ProjectFile; content: string; symbols: CodeSymbol[] }
+export type CodeReference = { id: number; type: 'IMPORT'; target: string; lineNumber: number }
+export type FileContent = {
+  file: ProjectFile
+  content: string
+  symbols: CodeSymbol[]
+  references: CodeReference[]
+}
 export type FileAnalysis = {
   file: ProjectFile
   status: 'PENDING' | 'ANALYZED' | 'NO_SYMBOLS' | 'UNSUPPORTED_CONTENT' | 'FAILED'
@@ -58,6 +72,7 @@ export type FileAnalysis = {
   userAddedTags: string[]
   userExcludedTags: string[]
   symbols: CodeSymbol[]
+  references: CodeReference[]
   analyzedAt: string | null
 }
 export type FileSyncItem = {
@@ -199,7 +214,7 @@ export type AgentDecision = {
   actionType: string
   targetPath: string | null
   selectedTags?: string[]
-  taskScopes?: Array<{ instruction: string; tags: string[] }>
+  taskScopes?: Array<{ instruction: string; tags: string[]; targetPaths?: string[] }>
   riskLevel: 'LOW' | 'MEDIUM' | 'HIGH'
   needsHumanApproval: boolean
   model: string

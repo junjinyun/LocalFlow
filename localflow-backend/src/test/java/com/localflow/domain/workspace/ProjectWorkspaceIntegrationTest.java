@@ -13,6 +13,7 @@ import com.localflow.domain.workspace.dto.FileContentResponse;
 import com.localflow.domain.workspace.dto.FileSyncResponse;
 import com.localflow.domain.workspace.domain.FileAnalysisStatus;
 import com.localflow.domain.workspace.service.ProjectFileService;
+import com.localflow.domain.workspace.service.WorkspaceStorageService;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
@@ -27,6 +28,25 @@ import org.springframework.transaction.annotation.Transactional;
 class ProjectWorkspaceIntegrationTest {
     @Autowired private ProjectService projectService;
     @Autowired private ProjectFileService fileService;
+    @Autowired private WorkspaceStorageService storageService;
+
+    @Test
+    void indexesExistingGitHubTreeAndRemovesIgnoredFiles() {
+        ProjectResponse project = projectService.create(new ProjectCreateRequest("github-import", "test"));
+        storageService.writeText(project.id(), "src/Main.java", "public class Main {}");
+        storageService.writeText(project.id(), ".env", "SECRET=value");
+        storageService.writeText(project.id(), "node_modules/package.js", "ignored");
+
+        FileSyncResponse result = fileService.indexExistingTree(project.id(), "sample-repository");
+
+        assertThat(result.added()).isEqualTo(1);
+        assertThat(result.ignored()).isEqualTo(2);
+        assertThat(fileService.findAll(project.id())).extracting("relativePath")
+                .containsExactly("src/Main.java");
+        assertThat(storageService.projectSourceRoot(project.id()).resolve(".env")).doesNotExist();
+        assertThat(projectService.findById(project.id()).rootDirectoryName())
+                .isEqualTo("sample-repository");
+    }
 
     @Test
     void synchronizesDirectoryDetectsChangesAndIndexesSourceSymbols() {
@@ -102,6 +122,43 @@ class ProjectWorkspaceIntegrationTest {
     }
 
     @Test
+    void indexesImportsAndRemovesStaleReferenceAfterReindex() {
+        ProjectResponse project = projectService.create(new ProjectCreateRequest("imports", "test"));
+        MockMultipartFile controller = textFile("AuthController.java", """
+                package sample;
+                import sample.UserService;
+                class AuthController {}
+                """);
+        MockMultipartFile userService = textFile("UserService.java", """
+                package sample;
+                class UserService {}
+                """);
+        fileService.synchronize(project.id(), List.of(controller, userService),
+                List.of("imports/src/main/java/sample/AuthController.java",
+                        "imports/src/main/java/sample/UserService.java"), true, null);
+        String controllerId = fileService.findAll(project.id()).stream()
+                .filter(file -> file.fileName().equals("AuthController.java"))
+                .findFirst().orElseThrow().id();
+
+        FileContentResponse indexed = fileService.readContent(project.id(), controllerId);
+
+        assertThat(indexed.references()).hasSize(1);
+        assertThat(indexed.references().get(0).target()).isEqualTo("sample.UserService");
+        assertThat(indexed.references().get(0).lineNumber()).isEqualTo(2);
+        assertThat(fileService.analysis(project.id(), controllerId).references()).hasSize(1);
+
+        MockMultipartFile changedController = textFile("AuthController.java", """
+                package sample;
+                class AuthController {}
+                """);
+        fileService.synchronize(project.id(), List.of(changedController, userService),
+                List.of("imports/src/main/java/sample/AuthController.java",
+                        "imports/src/main/java/sample/UserService.java"), true, null);
+
+        assertThat(fileService.readContent(project.id(), controllerId).references()).isEmpty();
+    }
+
+    @Test
     void synchronizesOnlySelectedDirectoriesWithoutDeletingFilesOutsideScope() {
         ProjectResponse project = projectService.create(new ProjectCreateRequest("scoped", "test"));
         fileService.synchronize(project.id(),
@@ -129,6 +186,7 @@ class ProjectWorkspaceIntegrationTest {
                 ExecutionMode.BALANCED, PrivacyMode.LOCAL_ONLY,
                 PermissionPolicy.ALLOW, PermissionPolicy.CONFIRM, PermissionPolicy.CONFIRM,
                 PermissionPolicy.CONFIRM, PermissionPolicy.CONFIRM, PermissionPolicy.DENY,
+                false,
                 Set.of("generated/**"), Set.of(".log")));
 
         FileSyncResponse result = fileService.synchronize(project.id(),
