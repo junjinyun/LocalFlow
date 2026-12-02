@@ -50,6 +50,7 @@ public class AgentRunDispatchService {
         return AgentRunResponse.from(run);
     }
 
+    @Transactional
     public AgentRunResponse enqueue(String projectId, String runId, boolean approved) {
         return enqueue(projectId, runId, approved, null);
     }
