@@ -1,10 +1,17 @@
 import type {
   AgentRun, AgentRunProgress, AgentRunSummary, ApiResponse, ChatMessage, ExecutionMode, FileAnalysis, FileContent, FileSyncResult,
   GitHubProjectImport, MemoryCandidate, MemoryCandidateExtractionHistory, MemoryType, Project, ProjectFile, ProjectMemory, ProjectSettings, ProjectValidationPreview,
-  Provider, ProviderType, ValidationCommandResult,
+  AuthSession, Provider, ProviderType, User, ValidationCommandResult,
 } from './types'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+const TOKEN_KEY = 'localflow.accessToken'
+
+const token = () => window.localStorage.getItem(TOKEN_KEY)
+const authorizationHeaders = (): Record<string, string> => {
+  const value = token()
+  return value ? { Authorization: `Bearer ${value}` } : {}
+}
 
 export class ApiError extends Error {
   code?: string
@@ -22,11 +29,13 @@ function apiError(body: any, status: number) {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers)
+  if (!(init?.body instanceof FormData)) headers.set('Content-Type', 'application/json')
+  const accessToken = token()
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: init?.body instanceof FormData
-      ? init.headers
-      : { 'Content-Type': 'application/json', ...init?.headers },
+    headers,
   })
   const body = await response.json().catch(() => null)
   if (!response.ok || !body?.success) {
@@ -35,7 +44,38 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (body as ApiResponse<T>).data
 }
 
+async function download(path: string, fallbackName: string) {
+  const response = await fetch(`${API_BASE}${path}`, { headers: authorizationHeaders() })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw apiError(body, response.status)
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+  const fileName = encodedName ? decodeURIComponent(encodedName) : fallbackName
+  const url = URL.createObjectURL(await response.blob())
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
+}
+
 export const api = {
+  auth: {
+    hasToken: () => Boolean(token()),
+    setToken: (value: string) => window.localStorage.setItem(TOKEN_KEY, value),
+    clearToken: () => window.localStorage.removeItem(TOKEN_KEY),
+    register: (email: string, displayName: string, password: string) => request<AuthSession>('/api/auth/register', {
+      method: 'POST', body: JSON.stringify({ email, displayName, password }),
+    }),
+    login: (email: string, password: string) => request<AuthSession>('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ email, password }),
+    }),
+    me: () => request<User>('/api/auth/me'),
+  },
   projects: {
     list: () => request<Project[]>('/api/projects'),
     get: (id: string) => request<Project>(`/api/projects/${id}`),
@@ -74,6 +114,8 @@ export const api = {
       return new Promise<FileSyncResult>((resolve, reject) => {
         const xhr = new XMLHttpRequest()
         xhr.open('PUT', `${API_BASE}/api/projects/${projectId}/files/sync?${query}`)
+        const accessToken = token()
+        if (accessToken) xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`)
         xhr.responseType = 'json'
         xhr.upload.onprogress = event => {
           if (event.lengthComputable) onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)))
@@ -106,8 +148,10 @@ export const api = {
       request<ProjectFile>(`/api/projects/${projectId}/files/${fileId}/tags`, {
         method: 'PUT', body: JSON.stringify({ addedTags, excludedTags }),
       }),
-    downloadUrl: (projectId: string, fileId: string) => `${API_BASE}/api/projects/${projectId}/files/${fileId}/download`,
-    archiveUrl: (projectId: string) => `${API_BASE}/api/projects/${projectId}/archive`,
+    download: (projectId: string, fileId: string, fileName: string) =>
+      download(`/api/projects/${projectId}/files/${fileId}/download`, fileName),
+    archive: (projectId: string, projectName: string) =>
+      download(`/api/projects/${projectId}/archive`, `${projectName}.zip`),
   },
   chat: {
     list: (projectId: string) => request<ChatMessage[]>(`/api/projects/${projectId}/messages`),

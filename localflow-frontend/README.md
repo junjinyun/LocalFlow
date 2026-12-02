@@ -2,6 +2,8 @@
 
 업로드한 프로젝트 사본을 프로젝트 단위로 관리하는 React·TypeScript 프론트엔드입니다. Spring 백엔드의 프로젝트, 파일, 채팅, 기억, 설정, 에이전트 실행 초안 API와 연결되어 있습니다.
 
+이메일 회원가입·로그인 화면을 제공하며 JWT를 브라우저 로컬 저장소에 보관해 API와 파일 다운로드 요청에 전달합니다.
+
 ## 실행
 
 먼저 `localflow-backend`에서 Spring 서버를 실행합니다.
@@ -30,6 +32,7 @@ VITE_API_BASE_URL=http://localhost:8080
 
 ## 연결된 기능
 
+- 로컬 회원가입·로그인·로그아웃과 로그인 사용자 표시
 - 프로젝트 생성·수정·삭제
 - 공개 GitHub HTTPS 저장소와 선택 브랜치를 프로젝트 사본으로 가져오기
 - 프로젝트 단건 재조회와 서버 연결 상태 표시
@@ -54,5 +57,9 @@ VITE_API_BASE_URL=http://localhost:8080
 ```powershell
 npm run build
 ```
+
+## Vercel 배포
+
+Vercel 프로젝트의 Root Directory를 `/localflow-frontend`로 지정하고 환경 변수 `VITE_API_BASE_URL=https://<railway-backend-domain>`을 설정합니다. `vercel.json`은 SPA 새로고침 요청을 `index.html`로 연결합니다. 배포 후 해당 Vercel 도메인을 Railway의 `CORS_ALLOWED_ORIGINS`에 추가합니다.
 
 Word/HWP 본문 미리보기와 PDF·이미지 분석은 아직 연결하지 않았습니다. 검증 명령은 허용된 Gradle·npm 범위에서만 실행합니다.
