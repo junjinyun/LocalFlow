@@ -5,7 +5,11 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import com.localflow.domain.user.entity.UserAccount;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -15,6 +19,10 @@ public class Project {
     @Id
     @Column(length = 36, nullable = false, updatable = false)
     private String id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id")
+    private UserAccount owner;
 
     @Column(nullable = false, length = 100)
     private String name;
@@ -38,8 +46,9 @@ public class Project {
     protected Project() {
     }
 
-    private Project(String name, String description) {
+    private Project(UserAccount owner, String name, String description) {
         this.id = UUID.randomUUID().toString();
+        this.owner = owner;
         this.name = name;
         this.description = description;
         this.status = ProjectStatus.CREATED;
@@ -48,7 +57,11 @@ public class Project {
     }
 
     public static Project create(String name, String description) {
-        return new Project(name, description);
+        return new Project(null, name, description);
+    }
+
+    public static Project create(UserAccount owner, String name, String description) {
+        return new Project(owner, name, description);
     }
 
     public void update(String name, String description) {
@@ -64,6 +77,7 @@ public class Project {
     }
 
     public String getId() { return id; }
+    public UserAccount getOwner() { return owner; }
     public String getName() { return name; }
     public String getDescription() { return description; }
     public String getRootDirectoryName() { return rootDirectoryName; }

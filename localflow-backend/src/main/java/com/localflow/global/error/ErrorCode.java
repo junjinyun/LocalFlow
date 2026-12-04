@@ -3,6 +3,9 @@ package com.localflow.global.error;
 import org.springframework.http.HttpStatus;
 
 public enum ErrorCode {
+    AUTHENTICATION_REQUIRED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
+    EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
+    INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     PROJECT_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다."),
     PROJECT_SETTINGS_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트 설정을 찾을 수 없습니다."),
     PROJECT_FILE_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트 파일을 찾을 수 없습니다."),
