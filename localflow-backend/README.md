@@ -29,7 +29,7 @@ LocalFlow AI의 Spring Boot 백엔드입니다.
 
 ## Railway + PostgreSQL 배포
 
-Railway 서비스의 Root Directory를 `/localflow-backend`로 지정하면 `Dockerfile`과 `railway.toml`을 사용합니다. 같은 Railway 프로젝트에 PostgreSQL 서비스를 추가한 뒤 다음 값을 설정합니다.
+Railway 서비스의 Root Directory를 `/localflow-backend`로 지정하면 `railway.toml`의 Railpack 빌드 설정을 사용합니다. 같은 Railway 프로젝트에 PostgreSQL 서비스를 추가한 뒤 다음 값을 설정합니다.
 
 ```text
 SPRING_PROFILES_ACTIVE=prod
