@@ -1,5 +1,8 @@
 export type ApiResponse<T> = { success: boolean; data: T; message: string | null; timestamp: string }
 
+export type User = { id: string; email: string; displayName: string; createdAt: string }
+export type AuthSession = { accessToken: string; tokenType: 'Bearer'; expiresInSeconds: number; user: User }
+
 export type Project = {
   id: string
   name: string

@@ -705,7 +705,7 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
             <div className="editor-toolbar">
               <div className="breadcrumb"><span>{project.name}</span><ChevronRight size={14} /><strong>{selected.relativePath}</strong>{dirty && <i>수정됨</i>}</div>
               <div className="inline-actions">
-                <a className="icon-button" href={api.files.downloadUrl(project.id, selected.id)} title="다운로드"><Download size={17} /></a>
+                <button className="icon-button" onClick={() => api.files.download(project.id, selected.id, selected.fileName).catch(error => notify(error instanceof Error ? error.message : '다운로드에 실패했습니다.', 'error'))} title="다운로드"><Download size={17} /></button>
                 <button className="icon-button" onClick={moveFile} title="이동"><Move size={17} /></button>
                 <button className="icon-button danger" onClick={deleteFile} title="삭제"><Trash2 size={17} /></button>
                 {fileContent && <button className="small-button accent" onClick={saveCurrent} disabled={!dirty || saving}><Save size={15} />{saving ? '저장 중' : '저장'}</button>}
@@ -725,7 +725,7 @@ export default function WorkspaceView({ project, onProjectRefresh, notify }: Pro
               </div> : <p className="analysis-loading">분석 정보를 불러오는 중입니다.</p>}
             </details>
             {selected.category === 'DOCUMENT' ? (
-              <div className="document-preview"><FileText size={38} /><h3>{selected.fileName}</h3><p>문서 본문 미리보기는 확장 기능입니다. 현재는 원본 저장과 다운로드를 지원합니다.</p><a className="primary-button" href={api.files.downloadUrl(project.id, selected.id)}>원본 다운로드</a></div>
+              <div className="document-preview"><FileText size={38} /><h3>{selected.fileName}</h3><p>문서 본문 미리보기는 확장 기능입니다. 현재는 원본 저장과 다운로드를 지원합니다.</p><button className="primary-button" onClick={() => api.files.download(project.id, selected.id, selected.fileName).catch(error => notify(error instanceof Error ? error.message : '다운로드에 실패했습니다.', 'error'))}>원본 다운로드</button></div>
             ) : (
               <div className="editor-body">
                 <textarea ref={editorInput} className="code-editor" spellCheck={false} value={editor} onChange={event => setEditor(event.target.value)} />

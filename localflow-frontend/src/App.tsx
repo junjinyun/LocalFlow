@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Bot, Brain, Files, PlaySquare, Settings, Sparkles } from 'lucide-react'
 import { api } from './api'
-import type { Project, Provider } from './types'
+import type { AuthSession, Project, Provider, User } from './types'
 import Sidebar from './components/Sidebar'
 import Modal from './components/Modal'
 import WorkspaceView from './components/WorkspaceView'
@@ -10,6 +10,7 @@ import MemoryView from './components/MemoryView'
 import SettingsView from './components/SettingsView'
 import RunsView from './components/RunsView'
 import { browserNotificationsEnabled, useAgentNotifications } from './useAgentNotifications'
+import AuthView from './components/AuthView'
 
 type Tab = 'workspace' | 'chat' | 'memory' | 'settings' | 'runs'
 const tabs: { key: Tab; label: string; icon: typeof Files }[] = [
@@ -21,6 +22,8 @@ const tabs: { key: Tab; label: string; icon: typeof Files }[] = [
 ]
 
 export default function App() {
+  const [user, setUser] = useState<User | null>(null)
+  const [authChecking, setAuthChecking] = useState(true)
   const [projects, setProjects] = useState<Project[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('workspace')
@@ -58,6 +61,15 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (!api.auth.hasToken()) {
+      setAuthChecking(false)
+      return
+    }
+    api.auth.me().then(setUser).catch(() => api.auth.clearToken()).finally(() => setAuthChecking(false))
+  }, [])
+
+  useEffect(() => {
+    if (!user) return
     Promise.allSettled([api.health(), api.providers(), api.projects.list()]).then(results => {
       if (results[0].status === 'fulfilled') setOnline(true)
       if (results[1].status === 'fulfilled') setProviders(results[1].value)
@@ -68,7 +80,20 @@ export default function App() {
         notify('백엔드 서버에 연결할 수 없습니다.', 'error')
       }
     })
-  }, [])
+  }, [user])
+
+  const authenticated = (session: AuthSession) => {
+    setUser(session.user)
+    setAuthChecking(false)
+  }
+
+  const logout = () => {
+    api.auth.clearToken()
+    setUser(null)
+    setProjects([])
+    setSelectedId(null)
+    setProviders([])
+  }
 
   const createProject = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -113,6 +138,9 @@ export default function App() {
     if (selectedId === projectId) setTab('workspace')
   }
 
+  if (authChecking) return <div className="auth-loading"><Sparkles size={28} /><span>사용자 정보를 확인하는 중…</span></div>
+  if (!user) return <AuthView onAuthenticated={authenticated} />
+
   return (
     <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       <Sidebar
@@ -123,6 +151,8 @@ export default function App() {
         onSelect={setSelectedId}
         onCreate={() => setCreateOpen(true)}
         onToggle={() => setSidebarCollapsed(current => !current)}
+        user={user}
+        onLogout={logout}
       />
       <main className="main-area">
         {!selected ? (
@@ -140,7 +170,7 @@ export default function App() {
                 <div className="header-title-row"><h1>{selected.name}</h1><span className={`project-state ${selected.status.toLowerCase()}`}>{selected.status === 'READY' ? '동기화됨' : '파일 업로드 전'}</span></div>
                 <p>{selected.description || '프로젝트 설명이 없습니다.'}</p>
               </div>
-              <a className="secondary-button" href={api.files.archiveUrl(selected.id)}>ZIP 내보내기</a>
+              <button className="secondary-button" onClick={() => api.files.archive(selected.id, selected.name).catch(error => notify(error instanceof Error ? error.message : 'ZIP 다운로드에 실패했습니다.', 'error'))}>ZIP 내보내기</button>
             </header>
             <nav className="tab-bar">
               {tabs.map(item => {

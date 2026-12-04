@@ -6,6 +6,8 @@ LocalFlow AI의 Spring Boot 백엔드입니다.
 
 ## 구현 범위
 
+- 이메일 회원가입·로그인, BCrypt 비밀번호 해시와 JWT 인증
+- `projects.owner_id`를 기준으로 파일·채팅·기억·실행 기록을 사용자별 격리
 - 프로젝트 생성·조회·수정·삭제 및 프로젝트별 실행/파일 권한 설정
 - 공개 GitHub HTTPS 저장소와 선택 브랜치를 프로젝트 사본으로 가져오기
 - 디렉터리 초기 업로드와 재동기화
@@ -23,7 +25,26 @@ LocalFlow AI의 Spring Boot 백엔드입니다.
 - OpenAI Responses API, Google Vertex AI Gemini, 공식 Gemini CLI, 로컬 Ollama 중 선택 실행
 - AI JSON 계획 검증, 사용자 승인 대기, 업로드된 작업 사본에 파일 생성·수정·이동·삭제 적용
 - 제공자·모델·입출력 토큰·결과·오류가 포함된 실행 기록
-- Swagger/OpenAPI, 공통 응답·예외 처리, 로컬 H2 파일 DB
+- Swagger/OpenAPI, 공통 응답·예외 처리, PostgreSQL 배포와 로컬 H2 지원
+
+## Railway + PostgreSQL 배포
+
+Railway 서비스의 Root Directory를 `/localflow-backend`로 지정하면 `railway.toml`의 Railpack 빌드 설정을 사용합니다. 같은 Railway 프로젝트에 PostgreSQL 서비스를 추가한 뒤 다음 값을 설정합니다.
+
+```text
+SPRING_PROFILES_ACTIVE=prod
+LOCALFLOW_DB_URL=jdbc:postgresql://<host>:<port>/<database>
+LOCALFLOW_DB_USERNAME=<username>
+LOCALFLOW_DB_PASSWORD=<password>
+LOCALFLOW_WORKSPACE_ROOT=/data/workspace
+AUTH_REQUIRED=true
+JWT_SECRET=<32자 이상의 무작위 비밀값>
+CORS_ALLOWED_ORIGINS=https://<vercel-domain>
+```
+
+Railway가 제공하는 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`를 사용하면 prod 프로필이 JDBC 주소를 조립할 수도 있습니다. 업로드 파일을 유지하려면 `/data`에 Volume을 연결합니다. 실제 AI 키는 Railway 환경 변수에만 입력하고 저장소에는 커밋하지 않습니다.
+
+인증 API는 `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`입니다. 첫 회원가입 시 기존 `owner_id`가 없는 로컬 프로젝트는 첫 사용자에게 귀속됩니다.
 
 ## 실행
 

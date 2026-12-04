@@ -1,5 +1,5 @@
-import { FolderKanban, PanelLeftClose, PanelLeftOpen, Plus, Server, Sparkles } from 'lucide-react'
-import type { Project } from '../types'
+import { FolderKanban, LogOut, PanelLeftClose, PanelLeftOpen, Plus, Server, Sparkles } from 'lucide-react'
+import type { Project, User } from '../types'
 
 type Props = {
   projects: Project[]
@@ -9,6 +9,8 @@ type Props = {
   onSelect: (id: string) => void
   onCreate: () => void
   onToggle: () => void
+  user: User
+  onLogout: () => void
 }
 
 const statusLabel: Record<Project['status'], string> = {
@@ -16,7 +18,7 @@ const statusLabel: Record<Project['status'], string> = {
   READY: '준비됨', FAILED: '확인 필요',
 }
 
-export default function Sidebar({ projects, selectedId, online, collapsed, onSelect, onCreate, onToggle }: Props) {
+export default function Sidebar({ projects, selectedId, online, collapsed, onSelect, onCreate, onToggle, user, onLogout }: Props) {
   return (
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
       <div className="brand">
@@ -62,10 +64,13 @@ export default function Sidebar({ projects, selectedId, online, collapsed, onSel
         ))}
       </nav>
 
+      <div className="sidebar-account" title={collapsed ? user.displayName : undefined}>
+        <span className="account-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span>
+        <span className="account-copy"><strong>{user.displayName}</strong><small>{user.email}</small></span>
+        <button className="icon-button" onClick={onLogout} title="로그아웃"><LogOut size={15} /></button>
+      </div>
       <div className="sidebar-footer" title={collapsed ? `백엔드: ${online ? '연결됨' : '연결 안 됨'}` : undefined}>
-        <Server size={15} />
-        <span>백엔드</span>
-        <strong className={online ? 'online' : 'offline'}>{online ? '연결됨' : '연결 안 됨'}</strong>
+        <Server size={15} /><span>백엔드</span><strong className={online ? 'online' : 'offline'}>{online ? '연결됨' : '연결 안 됨'}</strong>
       </div>
     </aside>
   )

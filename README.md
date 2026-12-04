@@ -23,6 +23,7 @@ LocalFlow는 개발자가 사용 중인 AI 도구의 대화·에이전트 한도
 ## 주요 기능
 
 - 프로젝트별 디렉터리 업로드, 전체·부분 재동기화 및 ZIP 내보내기
+- 이메일 기반 로컬 회원가입·로그인과 JWT 인증, 사용자별 프로젝트 데이터 분리
 - 공개 GitHub HTTPS 저장소와 선택 브랜치를 프로젝트 사본으로 가져오기
 - 실제 디렉터리 구조 기반 파일 탐색기와 코드·텍스트 편집
 - 파일 경로, 언어, 코드 구조, import와 어노테이션 기반 다중 태그 분석
@@ -41,7 +42,7 @@ LocalFlow는 개발자가 사용 중인 AI 도구의 대화·에이전트 한도
 |---|---|
 | Frontend | React, TypeScript, Vite |
 | Backend | Java 17, Spring Boot 3.5, Spring Data JPA |
-| Database | H2 File Database |
+| Database | PostgreSQL (배포), H2 (로컬·테스트) |
 | AI | OpenAI Responses API, Vertex AI Gemini, Ollama |
 | Decision | Local heuristic (Jev/OpenRouter disabled for final submission) |
 | API Docs | Springdoc OpenAPI, Swagger UI |
@@ -76,16 +77,19 @@ feature/* 또는 fix/*
 
 이 저장소는 서로 분리된 프론트엔드·백엔드·로컬 실험 코드를 한곳에서 관리하는 모노레포입니다. 수업 프로젝트와 MVP에서는 변경 이력과 이슈를 한곳에서 관리할 수 있어 현재 구성을 유지합니다.
 
-Railway에서는 하나의 프로젝트 안에 다음 두 서비스를 만들고 동일한 저장소의 서로 다른 Root Directory를 지정합니다.
+최종 배포는 역할별로 분리합니다.
 
-| Railway 서비스 | Root Directory | 용도 |
-|---|---|---|
-| Frontend | `/localflow-frontend` | React 정적 웹 서비스 |
-| Backend | `/localflow-backend` | Spring Boot API 및 에이전트 실행 |
+| 서비스 | 플랫폼 | Root Directory | 용도 |
+|---|---|---|---|
+| Frontend | Vercel | `/localflow-frontend` | React 정적 웹과 SPA 라우팅 |
+| Backend | Railway | `/localflow-backend` | Spring Boot API·JWT 인증·에이전트 실행 |
+| Database | Railway PostgreSQL | - | 사용자·프로젝트·실행 메타데이터 영속화 |
 
 `ollama-fastapi-backend`는 현재 Spring 백엔드의 Ollama 기능으로 대체된 초기 실험 코드입니다. 참고용 레거시로만 남겨 두며 개발·배포 실행 대상에서 제외합니다. Railway에 배포한 서버는 사용자 PC의 `localhost` Ollama에 직접 접근할 수 없으므로, 외부 체험 환경에서는 OpenAI 또는 Vertex AI를 사용합니다.
 
-업로드 파일과 H2 데이터베이스를 재배포 후에도 유지하려면 Backend에 Railway Volume을 연결하고 `LOCALFLOW_DB_URL`, `LOCALFLOW_WORKSPACE_ROOT`를 해당 마운트 경로 아래로 지정해야 합니다. 실제 배포 전에는 프론트엔드 정적 서버, Railway의 `PORT`, 공개 프론트 도메인 CORS 및 `VITE_API_BASE_URL`도 함께 설정합니다.
+Railway 백엔드는 `SPRING_PROFILES_ACTIVE=prod`와 PostgreSQL 연결 변수를 사용합니다. 업로드 프로젝트 사본은 DB가 아니라 파일시스템에 있으므로 Railway Volume을 연결하고 `LOCALFLOW_WORKSPACE_ROOT`를 마운트 경로로 지정해야 합니다. Vercel에는 `VITE_API_BASE_URL`, Railway에는 Vercel 도메인을 포함한 `CORS_ALLOWED_ORIGINS`와 무작위 `JWT_SECRET`을 설정합니다.
+
+사용자 소유권은 `projects.owner_id`로 저장합니다. 파일·채팅·기억·실행 기록은 모두 프로젝트 외래키를 사용하므로 프로젝트 소유권을 기준으로 함께 격리되며, 다른 사용자의 프로젝트 ID로 접근하면 존재하지 않는 프로젝트와 동일하게 처리됩니다.
 
 ## 빠른 시작
 

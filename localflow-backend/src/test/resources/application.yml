@@ -9,6 +9,9 @@ spring:
       ddl-auto: create-drop
 
 localflow:
+  auth:
+    required: false
+    jwt-secret: localflow-test-secret-key-must-be-at-least-thirty-two-bytes
   cors:
     allowed-origins:
       - http://localhost:5173

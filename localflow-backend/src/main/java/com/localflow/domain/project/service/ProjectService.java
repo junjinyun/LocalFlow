@@ -17,6 +17,9 @@ import com.localflow.domain.workspace.repository.ProjectFileRepository;
 import com.localflow.domain.chat.repository.ChatMessageRepository;
 import com.localflow.domain.memory.repository.ProjectMemoryRepository;
 import com.localflow.domain.agent.repository.AgentRunRepository;
+import com.localflow.domain.user.entity.UserAccount;
+import com.localflow.domain.user.repository.UserAccountRepository;
+import com.localflow.global.security.CurrentUserService;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -37,6 +40,8 @@ public class ProjectService {
     private final ChatMessageRepository chatRepository;
     private final ProjectMemoryRepository memoryRepository;
     private final AgentRunRepository agentRunRepository;
+    private final UserAccountRepository userRepository;
+    private final CurrentUserService currentUserService;
 
     public ProjectService(ProjectRepository projectRepository, ProjectSettingsRepository settingsRepository,
                           WorkspaceStorageService storageService,
@@ -44,7 +49,9 @@ public class ProjectService {
                           ProjectFileRepository fileRepository,
                           ChatMessageRepository chatRepository,
                           ProjectMemoryRepository memoryRepository,
-                          AgentRunRepository agentRunRepository) {
+                          AgentRunRepository agentRunRepository,
+                          UserAccountRepository userRepository,
+                          CurrentUserService currentUserService) {
         this.projectRepository = projectRepository;
         this.settingsRepository = settingsRepository;
         this.storageService = storageService;
@@ -53,18 +60,27 @@ public class ProjectService {
         this.chatRepository = chatRepository;
         this.memoryRepository = memoryRepository;
         this.agentRunRepository = agentRunRepository;
+        this.userRepository = userRepository;
+        this.currentUserService = currentUserService;
     }
 
     @Transactional
     public ProjectResponse create(ProjectCreateRequest request) {
-        Project project = Project.create(request.name().strip(), normalize(request.description()));
+        UserAccount owner = currentUserService.current()
+                .map(user -> userRepository.findById(user.id())
+                        .orElseThrow(() -> new CustomException(ErrorCode.AUTHENTICATION_REQUIRED)))
+                .orElse(null);
+        Project project = Project.create(owner, request.name().strip(), normalize(request.description()));
         projectRepository.save(project);
         settingsRepository.save(ProjectSettings.defaults(project));
         return ProjectResponse.from(project);
     }
 
     public List<ProjectResponse> findAll() {
-        return projectRepository.findAll().stream().map(ProjectResponse::from).toList();
+        return currentUserService.current()
+                .map(user -> projectRepository.findAllByOwner_IdOrderByUpdatedAtDesc(user.id()))
+                .orElseGet(projectRepository::findAll)
+                .stream().map(ProjectResponse::from).toList();
     }
 
     public ProjectResponse findById(String projectId) {

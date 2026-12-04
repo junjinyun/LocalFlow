@@ -1,0 +1,10 @@
+[build]
+builder = "RAILPACK"
+buildCommand = "chmod +x gradlew && ./gradlew bootJar --no-daemon"
+
+[deploy]
+startCommand = "java -jar build/libs/localflow-backend-0.0.1-SNAPSHOT.jar"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3
