@@ -105,11 +105,10 @@ public class AgentRunCancellationService {
     }
 
     private boolean isCancellationState(String projectId, String runId) {
-        AgentRun run = runRepository.findDetailedById(runId)
+        AgentRunStatus status = runRepository.findStatusByIdAndProjectId(runId, projectId)
                 .orElseThrow(() -> new CustomException(ErrorCode.AGENT_RUN_NOT_FOUND));
-        validateProject(projectId, run);
-        return run.getStatus() == AgentRunStatus.CANCEL_REQUESTED
-                || run.getStatus() == AgentRunStatus.CANCELLED;
+        return status == AgentRunStatus.CANCEL_REQUESTED
+                || status == AgentRunStatus.CANCELLED;
     }
 
     private AgentRun requireForUpdate(String projectId, String runId) {

@@ -1,6 +1,7 @@
 package com.localflow.domain.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.localflow.domain.agent.domain.AgentRunStatus;
@@ -10,6 +11,7 @@ import com.localflow.domain.agent.dto.response.AgentRunProgressResponse;
 import com.localflow.domain.agent.dto.response.AgentRunResponse;
 import com.localflow.domain.agent.entity.AgentRun;
 import com.localflow.domain.agent.repository.AgentRunRepository;
+import com.localflow.domain.agent.service.AgentRunCancellationService;
 import com.localflow.domain.agent.service.AgentRunDispatchService;
 import com.localflow.domain.agent.service.AgentRunProgressService;
 import com.localflow.domain.agent.service.AgentRunRecoveryService;
@@ -33,6 +35,7 @@ class AgentRunAsyncIntegrationTest {
     @Autowired private AgentRunService runService;
     @Autowired private AgentRunDispatchService dispatchService;
     @Autowired private AgentRunProgressService progressService;
+    @Autowired private AgentRunCancellationService cancellationService;
     @Autowired private AgentRunRecoveryService recoveryService;
     @Autowired private AgentRunRepository runRepository;
 
@@ -135,6 +138,31 @@ class AgentRunAsyncIntegrationTest {
                     .isInstanceOfSatisfying(CustomException.class,
                             exception -> assertThat(exception.errorCode())
                                     .isEqualTo(ErrorCode.AGENT_RUN_ALREADY_ACTIVE));
+        } finally {
+            projectService.delete(project.id());
+        }
+    }
+
+    @Test
+    void checkpointAfterPersistingDecompositionDoesNotLoadLargeTextFields() {
+        ProjectResponse project = projectService.create(
+                new ProjectCreateRequest("status-only-checkpoint-project", "상태 전용 취소 확인 테스트"));
+        try {
+            AgentRunResponse draft = runService.createDraft(project.id(), new AgentRunCreateRequest(
+                    "긴 작업 분해 결과를 저장해줘",
+                    ExecutionMode.BALANCED,
+                    AiProviderType.OPENAI));
+            AgentRun run = runRepository.findDetailedById(draft.runId()).orElseThrow();
+            run.queue();
+            run.startDeciding();
+            run.recordDecomposition("{\"tasks\":\"" + "x".repeat(20_000) + "\"}",
+                    AiProviderType.OPENAI, "test-model", 1, 1);
+            runRepository.saveAndFlush(run);
+
+            assertThatCode(() -> cancellationService.checkpoint(project.id(), run.getId()))
+                    .doesNotThrowAnyException();
+            assertThat(runService.findById(project.id(), run.getId()).status())
+                    .isEqualTo(AgentRunStatus.DECIDING);
         } finally {
             projectService.delete(project.id());
         }
