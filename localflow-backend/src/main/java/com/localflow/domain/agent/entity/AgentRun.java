@@ -12,7 +12,6 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.Lob;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
@@ -56,37 +55,37 @@ public class AgentRun {
     @Column(nullable = false, length = 30)
     private AgentRunStatus status;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String decompositionJson;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String decisionJson;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String planJson;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String changesJson;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String inputSnapshotJson;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String resultMessage;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String applicationResultJson;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String taskExecutionsJson;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String planRevisionsJson;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String validationResultsJson;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String usageSummaryJson;
 
     @Column(length = 2000)

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -105,6 +106,20 @@ class AgentRunCancellationServiceTest {
         assertThat(response.status()).isEqualTo(AgentRunStatus.CANCELLED);
     }
 
+    @Test
+    void checkpointReadsOnlyStatusWithoutLoadingLargeRunFields() {
+        AgentRun run = draft();
+        run.queue();
+        run.startDeciding();
+        when(runRepository.findStatusByIdAndProjectId(run.getId(), project.getId()))
+                .thenReturn(Optional.of(AgentRunStatus.DECIDING));
+
+        service.checkpoint(project.getId(), run.getId());
+
+        verify(runRepository).findStatusByIdAndProjectId(run.getId(), project.getId());
+        verify(runRepository, never()).findDetailedById(any());
+    }
+
     private AgentRun draft() {
         return AgentRun.draft(project, "작업을 수행해줘", ExecutionMode.BALANCED,
                 AiProviderType.OLLAMA, "qwen2.5-coder:3b");
@@ -113,6 +128,8 @@ class AgentRunCancellationServiceTest {
     private void stubRun(AgentRun run) {
         when(runRepository.findByIdForUpdate(run.getId())).thenReturn(Optional.of(run));
         when(runRepository.findDetailedById(run.getId())).thenReturn(Optional.of(run));
+        when(runRepository.findStatusByIdAndProjectId(run.getId(), project.getId()))
+                .thenAnswer(invocation -> Optional.of(run.getStatus()));
         when(runRepository.saveAndFlush(any(AgentRun.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 }

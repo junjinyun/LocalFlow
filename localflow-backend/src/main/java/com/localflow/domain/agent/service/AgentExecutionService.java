@@ -339,7 +339,7 @@ public class AgentExecutionService {
         } catch (AgentRunCancelledException exception) {
             cancellationService.complete(projectId, runId);
         } catch (Exception exception) {
-            if (cancellationService.isCancellationRequested(projectId, runId)) {
+            if (isCancellationRequestedSafely(projectId, runId, exception)) {
                 cancellationService.complete(projectId, runId);
                 return;
             }
@@ -801,7 +801,7 @@ public class AgentExecutionService {
         try {
             String resultJson = objectMapper.writeValueAsString(exception.result());
             if (exception.result().rollbackSuccessful()
-                    && cancellationService.isCancellationRequested(projectId, runId)) {
+                    && isCancellationRequestedSafely(projectId, runId, exception)) {
                 cancellationService.complete(projectId, runId);
                 return;
             }
@@ -822,6 +822,18 @@ public class AgentExecutionService {
             runRepository.saveAndFlush(run);
             progressService.append(projectId, runId, AgentProgressStage.RECOVERY_REQUIRED,
                     "파일 변경 실패 결과를 기록하지 못했습니다. 프로젝트 파일을 확인해 주세요.");
+        }
+    }
+
+    private boolean isCancellationRequestedSafely(String projectId, String runId,
+                                                   Exception originalException) {
+        try {
+            return cancellationService.isCancellationRequested(projectId, runId);
+        } catch (RuntimeException cancellationCheckException) {
+            originalException.addSuppressed(cancellationCheckException);
+            log.warn("Failed to check cancellation while handling agent error: runId={}", runId,
+                    cancellationCheckException);
+            return false;
         }
     }
 

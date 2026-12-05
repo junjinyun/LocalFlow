@@ -27,6 +27,11 @@ public interface AgentRunRepository extends JpaRepository<AgentRun, String> {
     @Query("select run from AgentRun run where run.id = :id")
     Optional<AgentRun> findDetailedById(@Param("id") String id);
 
+    @Query("select run.status from AgentRun run "
+            + "where run.id = :runId and run.project.id = :projectId")
+    Optional<AgentRunStatus> findStatusByIdAndProjectId(@Param("runId") String runId,
+                                                        @Param("projectId") String projectId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @EntityGraph(attributePaths = "project")
     @Query("select run from AgentRun run where run.id = :id")
