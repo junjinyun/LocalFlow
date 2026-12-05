@@ -32,9 +32,7 @@ BEGIN
               AND c.udt_name = 'oid'
         ) THEN
             EXECUTE format(
-                'ALTER TABLE agent_runs ALTER COLUMN %1$I TYPE text '
-                'USING CASE WHEN %1$I IS NULL THEN NULL '
-                'ELSE convert_from(lo_get(%1$I), ''UTF8'') END',
+                'ALTER TABLE agent_runs ALTER COLUMN %1$I TYPE text USING CASE WHEN %1$I IS NULL THEN NULL ELSE convert_from(lo_get(%1$I), ''UTF8'') END',
                 target_column
             );
         END IF;
