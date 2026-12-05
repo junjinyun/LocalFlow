@@ -3,6 +3,20 @@ spring:
     url: ${LOCALFLOW_DB_URL:jdbc:postgresql://${PGHOST:localhost}:${PGPORT:5432}/${PGDATABASE:localflow}}
     username: ${LOCALFLOW_DB_USERNAME:${PGUSER:postgres}}
     password: ${LOCALFLOW_DB_PASSWORD:${PGPASSWORD:}}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 30000
+      validation-timeout: 5000
+      idle-timeout: 60000
+      max-lifetime: 240000
+      keepalive-time: 60000
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/postgresql-agent-run-text-migration.sql
+      separator: "^^^"
+      continue-on-error: false
   h2:
     console:
       enabled: false
